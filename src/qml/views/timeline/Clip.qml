@@ -564,16 +564,16 @@ Rectangle {
 
             ToolTip {
                 visible: adjustGainEnabled && (parent.containsMouse || parent.dragging)
-                text: clipRoot.quantizedGain(clipRoot.gain).toFixed(1) + ' dB' + (parent.dragging ? '' : "\n" +
-                    qsTr('Hold %1 to adjust\n%1 double-click to reset').arg(application.OS === 'macOS' ? '⌥⌘' : 'Ctrl+Alt'))
+                text: clipRoot.quantizedGain(clipRoot.gain).toFixed(1) + ' dB' + (parent.dragging ? '' : "\n" + qsTr('Hold %1 to adjust\n%1 double-click to reset').arg(application.OS === 'macOS' ? '⌥⌘' : 'Ctrl+Alt'))
                 delay: parent.pressed ? 0 : 500
                 timeout: parent.pressed ? -1 : 5000
                 onVisibleChanged: {
                     if (visible) {
-                        let point = application.mousePos;
-                        point = parent.mapFromGlobal(point.x, point.y);
-                        x = point.x + 20;
-                        y = Math.max(point.y - 20, 0);
+                        const mouse = application.mousePos;
+                        // QQuickItem.mapFromGlobal() ignores the QQuickWidget offset in Qt 6.12, but mapToGlobal() does not.
+                        const origin = parent.mapToGlobal(0, 0);
+                        x = mouse.x - origin.x + 20;
+                        y = Math.max(mouse.y - origin.y - 20, 0);
                     }
                 }
             }
