@@ -28,6 +28,7 @@
 #include <QScopedPointer>
 #include <QString>
 #include <QTemporaryFile>
+#include <QTimer>
 #include <QUuid>
 
 #define MLT_LC_CATEGORY LC_ALL
@@ -93,6 +94,7 @@ public:
     double volume() const;
     void onWindowResize();
     virtual void seek(int position);
+    void setScrubbing(bool scrubbing);
     virtual void refreshConsumer(bool scrubAudio = false);
     bool saveXML(const QString &filename,
                  Service *service = nullptr,
@@ -159,6 +161,8 @@ public:
     ShotcutSettings::ProcessingMode processingMode() const { return m_processingMode; }
     QString colorTrc() const;
     void setColorTrc(const QString &trc);
+    QString tonemapping() const { return m_tonemapping; }
+    void setTonemapping(const QString &tonemapping);
     bool isHDR() const;
     Mlt::Repository *repository() const { return m_repo; }
     Mlt::Profile &profile() { return m_profile; }
@@ -213,6 +217,7 @@ private:
     int m_audioChannels{2};
     ShotcutSettings::ProcessingMode m_processingMode{ShotcutSettings::Native8Cpu};
     QString m_colorTrc;
+    QString m_tonemapping{QStringLiteral("auto")};
     QScopedPointer<Mlt::Filter> m_jackFilter;
     QString m_url;
     double m_volume{1.0};
@@ -223,6 +228,8 @@ private:
     QString m_projectFolder;
     QMutex m_saveXmlMutex;
     bool m_blockRefresh;
+    bool m_scrubbing{false};
+    QTimer m_scrubSettleTimer;
 
     static void on_jack_started(mlt_properties owner, void *object, mlt_event_data data);
     void onJackStarted(int position);

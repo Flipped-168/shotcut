@@ -103,6 +103,17 @@ Controller::Controller()
     }
     resetLocale();
     initFiltersClipboard();
+    m_scrubSettleTimer.setSingleShot(true);
+    m_scrubSettleTimer.setInterval(150);
+    QObject::connect(&m_scrubSettleTimer, &QTimer::timeout, [this]() {
+        if (m_consumer && m_consumer->is_valid() && m_consumer->get_int("scrub_keyframe")) {
+            m_consumer->set("scrub_keyframe", 0);
+            if (isPaused()) {
+                m_consumer->purge();
+                Controller::refreshConsumer(false);
+            }
+        }
+    });
     updateAvformatCaching(0);
     LOG_DEBUG() << "end";
 }
@@ -199,7 +210,7 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
         }
         updatePreviewProfile();
         setPreviewScale(Settings.playerPreviewScale());
-        if (url.endsWith(".mlt")) {
+        if (url.endsWith(".mlt") || url.endsWith(".xml")) {
             // Load the number of audio channels being used when this project was created.
             int channels = newProducer->get_int(kShotcutProjectAudioChannels);
             if (!channels)
@@ -209,6 +220,12 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
             QString mode = newProducer->get(kShotcutProjectProcessingMode);
             if (!mode.isEmpty()) {
                 m_processingMode = Settings.processingModeId(mode);
+            }
+            // Load the tone mapping curve used when this project was created.
+            if (newProducer->property_exists(kShotcutProjectTonemapping)) {
+                setTonemapping(QString::fromLatin1(newProducer->get(kShotcutProjectTonemapping)));
+            } else {
+                setTonemapping(Settings.playerTonemapping());
             }
         }
         if (Util::isFpsDifferent(profile().fps(), fps)
@@ -277,14 +294,22 @@ void Controller::close()
 
 void Controller::closeConsumer()
 {
-    if (m_consumer)
+    m_scrubSettleTimer.stop();
+    m_scrubbing = false;
+    if (m_consumer) {
+        m_consumer->set("scrub_keyframe", 0);
         m_consumer->stop();
+    }
     m_consumer.reset();
     m_jackFilter.reset();
 }
 
 void Controller::play(double speed)
 {
+    m_scrubSettleTimer.stop();
+    m_scrubbing = false;
+    if (m_consumer)
+        m_consumer->set("scrub_keyframe", 0);
     if (m_jackFilter) {
         if (speed == 1.0)
             m_jackFilter->fire_event("jack-start");
@@ -340,6 +365,10 @@ void Controller::pause(int position)
 
 void Controller::stop()
 {
+    m_scrubSettleTimer.stop();
+    m_scrubbing = false;
+    if (m_consumer)
+        m_consumer->set("scrub_keyframe", 0);
     if (m_consumer && !m_consumer->is_stopped())
         m_consumer->stop();
     if (m_producer)
@@ -511,6 +540,10 @@ void Controller::seek(int position)
             m_producer->set_speed(0);
         m_producer->seek(position);
         if (m_consumer && m_consumer->is_valid()) {
+            if (m_scrubbing) {
+                m_consumer->set("scrub_keyframe", 1);
+                m_scrubSettleTimer.start();
+            }
             if (m_consumer->is_stopped()) {
                 m_consumer->start();
             } else {
@@ -524,6 +557,27 @@ void Controller::seek(int position)
             stopJack();
         ++m_skipJackEvents;
         fire_jack_seek_event(m_jackFilter->get_properties(), position);
+    }
+}
+
+void Controller::setScrubbing(bool scrubbing)
+{
+    if (scrubbing) {
+        m_scrubbing = true;
+        if (m_consumer && m_consumer->is_valid())
+            m_consumer->set("scrub_keyframe", 1);
+        m_scrubSettleTimer.start();
+    } else {
+        m_scrubSettleTimer.stop();
+        m_scrubbing = false;
+        if (m_consumer && m_consumer->is_valid()) {
+            const bool wasKeyframe = m_consumer->get_int("scrub_keyframe") != 0;
+            m_consumer->set("scrub_keyframe", 0);
+            if (wasKeyframe && isPaused()) {
+                m_consumer->purge();
+                Controller::refreshConsumer(false);
+            }
+        }
     }
 }
 
@@ -554,6 +608,9 @@ bool Controller::saveXML(const QString &filename,
         s.set(kShotcutProjectFolder, m_projectFolder.isEmpty() ? 0 : 1);
         s.set(kShotcutProjectProcessingMode,
               Settings.processingModeStr(Settings.processingMode()).toUtf8().constData());
+        if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
+            s.set(kShotcutProjectTonemapping, m_tonemapping.toLatin1().constData());
+        }
         if (!projectNote.isEmpty()) {
             s.set(kShotcutProjectNote, projectNote.toUtf8().constData());
         } else {
@@ -714,6 +771,17 @@ void Controller::setProcessingMode(ShotcutSettings::ProcessingMode mode)
         m_processingMode = mode;
         consumerChanged();
     }
+}
+
+void Controller::setTonemapping(const QString &tonemapping)
+{
+    QString value = tonemapping.isEmpty() ? QStringLiteral("auto") : tonemapping;
+    if (value == QLatin1String("bt2390"))
+        value = QStringLiteral("bt.2390");
+    else if (value == QLatin1String("bt2446a"))
+        value = QStringLiteral("bt.2446a");
+    LOG_DEBUG() << value;
+    m_tonemapping = value;
 }
 
 QString Controller::colorTrc() const

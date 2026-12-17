@@ -582,6 +582,12 @@ int VideoWidget::reconfigure(bool isMulti)
         } else {
             m_consumer->clear("mlt_color_trc");
         }
+        if (processingMode == ShotcutSettings::LinearVulkan) {
+            m_consumer->set("tonemapping",
+                            property("tonemapping").toString().toLatin1().constData());
+        } else {
+            m_consumer->clear("tonemapping");
+        }
         // The Vulkan preview converts linear light for each window itself.
         m_consumer->set("color_trc_off",
                         !qstrcmp(m_consumer->get("mlt_image_format"), "vulkan")
@@ -617,6 +623,7 @@ int VideoWidget::reconfigure(bool isMulti)
             setConsumerDouble(prefix + QStringLiteral("hdr_min_luminance"),
                               property("decklinkHdrMinLuminance").toDouble());
         }
+        const int buffer = qMax(25, qRound(profile().fps()));
         if (isMulti) {
             m_consumer->set("terminate_on_pause", 0);
             m_consumer->set("0", serviceName.toLatin1().constData());
@@ -625,8 +632,9 @@ int VideoWidget::reconfigure(bool isMulti)
             m_consumer->set("0.rescale", property("rescale").toString().toLatin1().constData());
             m_consumer->set("0.deinterlacer",
                             property("deinterlacer").toString().toLatin1().constData());
-            m_consumer->set("0.buffer", qMax(25, qRound(profile().fps())));
+            m_consumer->set("0.buffer", buffer);
             m_consumer->set("0.prefill", 8);
+            m_consumer->set("0.paused_prefill", buffer);
             m_consumer->set("0.drop_max", qRound(profile().fps() / 4.0));
             if (property("keyer").isValid())
                 m_consumer->set("0.keyer", property("keyer").toInt());
@@ -637,8 +645,9 @@ int VideoWidget::reconfigure(bool isMulti)
             m_consumer->set("rescale", property("rescale").toString().toLatin1().constData());
             m_consumer->set("deinterlacer",
                             property("deinterlacer").toString().toLatin1().constData());
-            m_consumer->set("buffer", qMax(25, qRound(profile().fps())));
+            m_consumer->set("buffer", buffer);
             m_consumer->set("prefill", 8);
+            m_consumer->set("paused_prefill", buffer);
             m_consumer->set("drop_max", qRound(profile().fps() / 4.0));
             if (property("keyer").isValid())
                 m_consumer->set("keyer", property("keyer").toInt());
@@ -674,6 +683,8 @@ int VideoWidget::reconfigure(bool isMulti)
 
 void VideoWidget::refreshConsumer(bool scrubAudio)
 {
+    if (isPaused() && m_consumer && m_consumer->get_int("_paused_prefill_ready"))
+        m_consumer->purge();
     scrubAudio |= isPaused() ? scrubAudio : Settings.playerScrubAudio();
     m_scrubAudio |= scrubAudio;
     m_refreshTimer.start();
