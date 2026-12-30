@@ -178,12 +178,18 @@ void FilterController::loadFilterMetadata()
                             || mltFilters->get_data("placebo.source_matte"))
                         && ("vulkanMaskSimpleShape" != meta->objectName()
                             || mltFilters->get_data("placebo.matte"))
+                        && ("vulkanMaskChromaKey" != meta->objectName()
+                            || mltFilters->get_data("placebo.frei0r.bluescreen0r"))
                         && ("maskGradient" != meta->objectName()
                             || mltFilters->get_data("placebo.matte"))
                         && ("vulkanMaskApply" != meta->objectName()
                             || mltTransitions->get_data("placebo.blend"))
+                        && ("reframe" != meta->objectName() || !Settings.isVulkan()
+                            || mltFilters->get_data("placebo.rect"))
                         && (version.isEmpty() || meta->isMltVersion(version))) {
                         LOG_DEBUG() << "added filter" << meta->name();
+                        if ("reframe" == meta->objectName() && Settings.isMovit())
+                            meta->setIsHidden(true);
                         meta->loadSettings();
                         meta->setPath(subdir);
                         meta->setParent(0);
